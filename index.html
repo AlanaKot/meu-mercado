@@ -456,6 +456,15 @@ function remover(col, id){
   S.apagados.push({col, id, _t:Date.now()});
   return it;
 }
+// tira da lista sem anotar compra (quando não dá tempo de pôr o preço)
+function riscar(id){
+  const it = remover("lista", id); if (!it) return;
+  persist(); render();
+  toast(it.nome + " riscado da lista", () => {
+    S.apagados = S.apagados.filter(a => !(a.col === "lista" && a.id === id));
+    S.lista.push(carimbar(it)); persist(); render();
+  });
+}
 function apagar(col, id){
   const it = remover(col, id); if (!it) return;
   persist(); render();
@@ -742,7 +751,7 @@ function formCompra(c = {}){
     <datalist id="dl-l">${locais.map(n => `<option value="${esc(n)}">`).join("")}</datalist>
     <p class="need" id="kg" style="margin:-4px 4px 10px"></p>
     <p class="need" id="tot" style="margin:0 4px 10px"></p>
-    ${botoes(novo ? `<div class="opcoes"><button type="submit" value="outro">Salvar e anotar outro<span>＋</span></button></div>` : opcao("del", "Excluir<span>🗑</span>", "danger"))}`,
+    ${botoes(c.listaId ? opcao("sem", "Já peguei, sem preço<span>✓</span>") : novo ? `<div class="opcoes"><button type="submit" value="outro">Salvar e anotar outro<span>＋</span></button></div>` : opcao("del", "Excluir<span>🗑</span>", "danger"))}`,
   (fd, sub) => {
     const nome = String(fd.get("nome")).trim(), preco = parseBR(fd.get("preco")), qtd = parseBR(fd.get("qtd") || "1");
     if (!nome) return erro("Escreva o nome do item.");
@@ -757,7 +766,7 @@ function formCompra(c = {}){
     if (v.data.slice(0, 7) !== mes) mes = v.data.slice(0, 7);
     if (sub && sub.value === "outro") { toast(`${nome} anotado`); formCompra({}); } else fechar();
     render();
-  }, x => { if (x === "del") { fechar(); apagar("compras", c.id); } });
+  }, x => { if (x === "del") { fechar(); apagar("compras", c.id); } if (x === "sem") { fechar(); riscar(c.listaId); } });
   const atualiza = () => {
     const f = frm.elements; if (!f.nome) return;
     const h = $("#hist"); if (h) h.textContent = textoHist(f.nome.value);
@@ -801,7 +810,7 @@ function formPreco(x){
     <div class="duo"><div class="field"><label for="pp">Preço (cada)</label><input id="pp" name="preco" inputmode="decimal" placeholder="${u ? fmtNum(u.preco) : "0,00"}" required autocomplete="off"></div>
     <div class="field"><label for="pq">Quantidade</label><input id="pq" name="qtd" inputmode="decimal" value="${x.qtd > 1 ? esc(String(x.qtd).replace(".", ",")) : "1"}"></div></div>
     <div class="field"><label for="pl">Onde (opcional)</label><input id="pl" name="local" autocomplete="off" value="${esc(ultimo.local ?? (S.compras.filter(c => c.data === hoje()).pop() || {}).local ?? "")}"></div>
-    ${botoes()}`,
+    ${botoes(opcao("sem", "Já peguei, sem preço<span>✓</span>"))}`,
   fd => {
     const preco = parseBR(fd.get("preco")), qtd = parseBR(fd.get("qtd") || "1");
     if (!(preco > 0)) return erro("Escreva o preço, por exemplo 12,50.");
@@ -810,7 +819,7 @@ function formPreco(x){
     S.compras.push(carimbar({id:uid(), nome:x.nome, preco, qtd, cat:(u && u.cat) || (S.categorias[0] || {}).id || "", data:hoje(), local}));
     remover("lista", x.id); ultimo = {data:hoje(), local};
     persist(); fechar(); render();
-  });
+  }, k => { if (k === "sem") { fechar(); riscar(x.id); } });
   setTimeout(() => { const i = $("#pp"); if (i) i.focus(); }, 50);
 }
 function formVarios(ids){
