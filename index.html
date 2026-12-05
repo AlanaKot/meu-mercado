@@ -296,6 +296,10 @@ dialog.largo{width:min(980px,calc(100vw - 32px))}
 .opcoes button{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;text-align:left;background:none;border:0;border-radius:0;padding:12px 16px;min-height:44px;color:var(--accent);font:inherit}
 .qtd{color:var(--muted);margin-left:8px;font-size:.9em}
 button.tick.on{background:var(--accent-fill);border-color:var(--accent-fill)}
+button.tick.on::after{content:"✓";color:#fff;font-weight:700;font-size:.95rem}
+.sw.feito .t{text-decoration:line-through;color:var(--muted)}
+.alca{color:var(--muted);font-size:1.3rem;padding:6px 2px 6px 10px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.sw.movendo .row{box-shadow:0 4px 16px rgba(0,0,0,.25);position:relative;z-index:2}
 .mercado .row .t,.mercado-topo{font-size:1.2rem}
 .opcoes.repetir{background:var(--surface);margin-top:16px}
 .opcoes button+button{border-top:.5px solid var(--line)}
@@ -455,15 +459,6 @@ function remover(col, id){
   const [it] = S[col].splice(i, 1);
   S.apagados.push({col, id, _t:Date.now()});
   return it;
-}
-// tira da lista sem anotar compra (quando não dá tempo de pôr o preço)
-function riscar(id){
-  const it = remover("lista", id); if (!it) return;
-  persist(); render();
-  toast(it.nome + " riscado da lista", () => {
-    S.apagados = S.apagados.filter(a => !(a.col === "lista" && a.id === id));
-    S.lista.push(carimbar(it)); persist(); render();
-  });
 }
 function apagar(col, id){
   const it = remover(col, id); if (!it) return;
@@ -631,7 +626,7 @@ function vCompras(){
   return h;
 }
 
-let mercado = false, sel = null;
+let mercado = false;
 function vLista(){
   const nomes = [...new Set(S.compras.map(x => x.nome))];
   const anterior = [...new Set(doMes(mesMove(hoje().slice(0, 7), -1)).map(c => c.nome))].filter(n => !S.lista.some(x => x.nome.toLowerCase() === n.toLowerCase()));
@@ -641,25 +636,19 @@ function vLista(){
     h += `<div class="notice mercado-topo"><span>No carrinho hoje: <b>${brl(carrinho)}</b>${teto ? ` · resta do teto do mês: <b>${brl(Math.max(0, teto - gm))}</b>` : ""}</span></div>`;
   }
   h += `<form class="bar rapido" id="rapido"><input id="rapido-in" name="nome" list="dl-sug" placeholder="Adicionar à lista" aria-label="Adicionar à lista" autocomplete="off" enterkeyhint="done"><button class="primary" type="submit">Adicionar</button></form><datalist id="dl-sug">${nomes.map(n => `<option value="${esc(n)}">`).join("")}</datalist>`;
-  const grupos = new Map();
-  S.lista.forEach(x => { const k = catDe(x.nome); const id = S.categorias.some(c => c.id === k) ? k : ""; if (!grupos.has(id)) grupos.set(id, []); grupos.get(id).push(x); });
-  const ordem = [...S.categorias.map(c => c.id), ""].filter(id => grupos.has(id));
-  const linha = x => { const u = historico(x.nome)[0], marcado = sel && sel.has(x.id);
-    return `<div class="sw"><div class="row"><button class="tick${marcado ? " on" : ""}" data-act="comprei" data-id="${esc(x.id)}" aria-pressed="${!!marcado}" aria-label="${sel ? "Marcar" : "Comprei"} ${esc(x.nome)}"></button><div class="grow" data-edit="1" data-act="edit-item" data-id="${esc(x.id)}"><div class="t">${esc(x.nome)}${x.qtd > 1 ? `<span class="qtd">×${esc(String(x.qtd).replace(".", ","))}</span>` : ""}</div>${u ? `<div class="m">Último: ${brl(u.preco)} em ${dm(u.data)}</div>` : ""}</div></div></div>`; };
-  if (!S.lista.length) h += `<div class="grupo"><p class="empty">Sua lista está vazia. Escreva acima o que precisa comprar, por exemplo <b>leite x6</b>. Ao tocar no círculo, você anota o preço e vira uma compra.</p></div>`;
-  else ordem.forEach(id => {
-    const mostra = ordem.length > 1 || id;
-    h += (mostra ? `<div class="dia-h"><span>${esc(id ? cat(id).nome : "Outros")}</span></div>` : "") + `<div class="grupo"><div class="list">${grupos.get(id).map(linha).join("")}</div></div>`;
-  });
+  const linha = x => { const u = historico(x.nome)[0];
+    return `<div class="sw${x.ok ? " feito" : ""}" data-item="${esc(x.id)}"><div class="row"><button class="tick${x.ok ? " on" : ""}" data-act="marcar" data-id="${esc(x.id)}" aria-pressed="${!!x.ok}" aria-label="Peguei ${esc(x.nome)}"></button><div class="grow" data-edit="1" data-act="edit-item" data-id="${esc(x.id)}"><div class="t">${esc(x.nome)}${x.qtd > 1 ? `<span class="qtd">×${esc(String(x.qtd).replace(".", ","))}</span>` : ""}</div>${u ? `<div class="m">Último: ${brl(u.preco)} em ${dm(u.data)}</div>` : ""}</div>${x.ok ? "" : `<span class="alca" title="Segure e arraste para mudar a ordem">≡</span>`}</div></div>`; };
+  const falta = S.lista.filter(x => !x.ok), pegos = S.lista.filter(x => x.ok);
+  if (!S.lista.length) h += `<div class="grupo"><p class="empty">Sua lista está vazia. Escreva acima o que precisa comprar, por exemplo <b>leite x6</b>. No mercado, toque no círculo para marcar o que já pegou.</p></div>`;
+  if (falta.length) h += `<div class="grupo"><div class="list" id="ordem">${falta.map(linha).join("")}</div></div>`;
+  if (pegos.length) h += `<div class="dia-h"><span>Já peguei</span></div><div class="grupo"><div class="list">${pegos.map(linha).join("")}</div></div>`;
   const bt = (x, t, i) => `<button type="button" data-act="${x}">${t}<span>${i}</span></button>`;
   let ops = "";
-  if (sel) ops = bt("varios-ok", `Anotar ${sel.size} ${sel.size === 1 ? "item" : "itens"}`, "✓") + bt("varios", "Cancelar seleção", "✕");
-  else {
-    if (S.lista.length) ops += bt("mercado", mercado ? "Sair do modo mercado" : "Modo mercado", "🛒") + bt("varios", "Comprar vários de uma vez", "☑") + bt("copiar", "Copiar lista para enviar", "⧉");
-    if (anterior.length) ops += bt("repetir", `Repetir compras do mês passado (${anterior.length})`, "↻");
-  }
+  if (pegos.length) ops += bt("anotar", `Anotar preço dos marcados (${pegos.length})`, "R$") + bt("limpar", `Tirar marcados da lista (${pegos.length})`, "✓");
+  if (S.lista.length) ops += bt("mercado", mercado ? "Sair do modo mercado" : "Modo mercado", "🛒") + bt("copiar", "Copiar lista para enviar", "⧉");
+  if (anterior.length) ops += bt("repetir", `Repetir compras do mês passado (${anterior.length})`, "↻");
   if (ops) h += `<div class="opcoes repetir">${ops}</div>`;
-  if (S.lista.length) h += `<p class="need" style="margin:10px 4px">Arraste um item para o lado para apagar.</p>`;
+  if (S.lista.length) h += `<p class="need" style="margin:10px 4px">Toque no círculo para marcar. Segure o ≡ e arraste para mudar a ordem. Arraste um item para o lado para apagar.</p>`;
   return h;
 }
 
@@ -677,7 +666,7 @@ function vCategorias(){
 (() => {
   let r = null, x0 = 0, y0 = 0, dx = 0, mexeu = false;
   const v = $("#view");
-  v.addEventListener("pointerdown", e => { r = e.target.closest(".sw .row"); if (r && !e.target.closest("button")) { x0 = e.clientX; y0 = e.clientY; dx = 0; mexeu = false; } else r = null; });
+  v.addEventListener("pointerdown", e => { r = e.target.closest(".sw .row"); if (r && !e.target.closest("button,.alca")) { x0 = e.clientX; y0 = e.clientY; dx = 0; mexeu = false; } else r = null; });
   v.addEventListener("pointermove", e => {
     if (!r) return;
     dx = e.clientX - x0;
@@ -691,6 +680,30 @@ function vCategorias(){
     if (apaga) { el.style.transform = "translateX(-110%)"; setTimeout(() => apagar("lista", id), 180); }
     else el.style.transform = "";
     if (mexeu) { const bloqueia = ev => { ev.stopPropagation(); ev.preventDefault(); }; v.addEventListener("click", bloqueia, {capture:true, once:true}); setTimeout(() => v.removeEventListener("click", bloqueia, true), 50); }
+  };
+  v.addEventListener("pointerup", solta); v.addEventListener("pointercancel", solta);
+})();
+// segurar o ≡ e arrastar muda a ordem da lista
+(() => {
+  let el = null, lista = null;
+  const v = $("#view");
+  v.addEventListener("pointerdown", e => {
+    const a = e.target.closest(".alca"); if (!a) return;
+    e.preventDefault(); el = a.closest(".sw"); lista = el.parentNode; el.classList.add("movendo");
+    try { a.setPointerCapture(e.pointerId); } catch(_) {}
+  });
+  v.addEventListener("pointermove", e => {
+    if (!el) return;
+    e.preventDefault();
+    const depois = [...lista.children].find(s => s !== el && e.clientY < s.getBoundingClientRect().top + s.offsetHeight / 2) || null;
+    if (depois ? el.nextElementSibling !== depois : lista.lastElementChild !== el) lista.insertBefore(el, depois);
+  });
+  const solta = () => {
+    if (!el) return;
+    const pos = new Map([...lista.children].map((s, i) => [s.dataset.item, i]));
+    el.classList.remove("movendo"); el = null;
+    S.lista = [...S.lista.filter(x => !x.ok).sort((a, b) => pos.get(a.id) - pos.get(b.id)), ...S.lista.filter(x => x.ok)];
+    persist(); render();
   };
   v.addEventListener("pointerup", solta); v.addEventListener("pointercancel", solta);
 })();
@@ -751,7 +764,7 @@ function formCompra(c = {}){
     <datalist id="dl-l">${locais.map(n => `<option value="${esc(n)}">`).join("")}</datalist>
     <p class="need" id="kg" style="margin:-4px 4px 10px"></p>
     <p class="need" id="tot" style="margin:0 4px 10px"></p>
-    ${botoes(c.listaId ? opcao("sem", "Já peguei, sem preço<span>✓</span>") : novo ? `<div class="opcoes"><button type="submit" value="outro">Salvar e anotar outro<span>＋</span></button></div>` : opcao("del", "Excluir<span>🗑</span>", "danger"))}`,
+    ${botoes(novo ? `<div class="opcoes"><button type="submit" value="outro">Salvar e anotar outro<span>＋</span></button></div>` : opcao("del", "Excluir<span>🗑</span>", "danger"))}`,
   (fd, sub) => {
     const nome = String(fd.get("nome")).trim(), preco = parseBR(fd.get("preco")), qtd = parseBR(fd.get("qtd") || "1");
     if (!nome) return erro("Escreva o nome do item.");
@@ -760,13 +773,12 @@ function formCompra(c = {}){
     if (!fd.get("data")) return erro("Escolha a data.");
     const v = {nome, preco, qtd, cat:fd.get("cat"), data:fd.get("data"), local:String(fd.get("local")).trim()};
     if (novo) S.compras.push(carimbar({id:uid(), ...v})); else Object.assign(c, v, {_t:Date.now()});
-    if (c.listaId) remover("lista", c.listaId);
     ultimo = {data:v.data, local:v.local};
     persist();
     if (v.data.slice(0, 7) !== mes) mes = v.data.slice(0, 7);
     if (sub && sub.value === "outro") { toast(`${nome} anotado`); formCompra({}); } else fechar();
     render();
-  }, x => { if (x === "del") { fechar(); apagar("compras", c.id); } if (x === "sem") { fechar(); riscar(c.listaId); } });
+  }, x => { if (x === "del") { fechar(); apagar("compras", c.id); } });
   const atualiza = () => {
     const f = frm.elements; if (!f.nome) return;
     const h = $("#hist"); if (h) h.textContent = textoHist(f.nome.value);
@@ -803,25 +815,6 @@ function formItem(x = {}){
   }, k => { if (k === "del") { fechar(); apagar("lista", x.id); } });
 }
 
-function formPreco(x){
-  const u = historico(x.nome)[0];
-  abrir(`<h2 tabindex="-1">${esc(x.nome)}</h2>
-    <p class="need" style="margin:-4px 4px 10px">${esc(textoHist(x.nome)) || "Primeira vez que você anota este item."}</p>
-    <div class="duo"><div class="field"><label for="pp">Preço (cada)</label><input id="pp" name="preco" inputmode="decimal" placeholder="${u ? fmtNum(u.preco) : "0,00"}" required autocomplete="off"></div>
-    <div class="field"><label for="pq">Quantidade</label><input id="pq" name="qtd" inputmode="decimal" value="${x.qtd > 1 ? esc(String(x.qtd).replace(".", ",")) : "1"}"></div></div>
-    <div class="field"><label for="pl">Onde (opcional)</label><input id="pl" name="local" autocomplete="off" value="${esc(ultimo.local ?? (S.compras.filter(c => c.data === hoje()).pop() || {}).local ?? "")}"></div>
-    ${botoes(opcao("sem", "Já peguei, sem preço<span>✓</span>"))}`,
-  fd => {
-    const preco = parseBR(fd.get("preco")), qtd = parseBR(fd.get("qtd") || "1");
-    if (!(preco > 0)) return erro("Escreva o preço, por exemplo 12,50.");
-    if (!(qtd > 0)) return erro("A quantidade precisa ser maior que zero.");
-    const local = String(fd.get("local")).trim();
-    S.compras.push(carimbar({id:uid(), nome:x.nome, preco, qtd, cat:(u && u.cat) || (S.categorias[0] || {}).id || "", data:hoje(), local}));
-    remover("lista", x.id); ultimo = {data:hoje(), local};
-    persist(); fechar(); render();
-  }, k => { if (k === "sem") { fechar(); riscar(x.id); } });
-  setTimeout(() => { const i = $("#pp"); if (i) i.focus(); }, 50);
-}
 function formVarios(ids){
   const itens = ids.map(id => S.lista.find(k => k.id === id)).filter(Boolean);
   abrir(`<h2 tabindex="-1">Anotar ${itens.length} ${itens.length === 1 ? "item" : "itens"}</h2>
@@ -838,7 +831,7 @@ function formVarios(ids){
     itens.forEach((x, i) => { const p = parseBR(fd.get("p" + i)), q = parseBR(fd.get("q" + i) || "1"); if (!(p > 0)) return;
       S.compras.push(carimbar({id:uid(), nome:x.nome, preco:p, qtd:q, cat:catDe(x.nome) || (S.categorias[0] || {}).id || "", data, local})); remover("lista", x.id); n++; });
     if (!n) return erro("Escreva o preço de pelo menos um item.");
-    ultimo = {data, local}; sel = null; persist(); fechar(); render(); toast(n + (n === 1 ? " compra anotada" : " compras anotadas"));
+    ultimo = {data, local}; persist(); fechar(); render(); toast(n + (n === 1 ? " compra anotada" : " compras anotadas"));
   });
 }
 function copiarLista(){
@@ -951,16 +944,16 @@ const ACOES = {
     persist(); render(); toast(n + (n === 1 ? " item adicionado" : " itens adicionados"));
   },
   "edit-item": id => formItem(S.lista.find(x => x.id === id)),
-  "comprei": id => {
-    const x = S.lista.find(k => k.id === id); if (!x) return;
-    if (sel) { sel.has(id) ? sel.delete(id) : sel.add(id); render(); return; }
-    if (mercado) { formPreco(x); return; }
-    const m = [...S.compras].reverse().find(k => k.nome.toLowerCase() === x.nome.toLowerCase());
-    formCompra({nome:x.nome, qtd:x.qtd, cat:x.cat || (m && m.cat), preco:x.preco || (m && m.preco), listaId:x.id});
+  "marcar": id => { const x = S.lista.find(k => k.id === id); if (!x) return; x.ok = !x.ok; x._t = Date.now(); persist(); render(); },
+  "anotar": () => formVarios(S.lista.filter(x => x.ok).map(x => x.id)),
+  "limpar": () => {
+    const tirados = S.lista.filter(x => x.ok); tirados.forEach(x => remover("lista", x.id)); persist(); render();
+    toast(tirados.length + (tirados.length === 1 ? " item tirado da lista" : " itens tirados da lista"), () => {
+      S.apagados = S.apagados.filter(a => !(a.col === "lista" && tirados.some(t => t.id === a.id)));
+      tirados.forEach(t => S.lista.push(carimbar(t))); persist(); render();
+    });
   },
   "mercado": () => { mercado = !mercado; document.body.classList.toggle("mercado", mercado); render(); },
-  "varios": () => { sel = sel ? null : new Set(); render(); },
-  "varios-ok": () => { if (sel && sel.size) formVarios([...sel]); else toast("Toque nos círculos para escolher os itens"); },
   "copiar": () => copiarLista(),
   "nova-cat": () => formCat({}),
   "edit-cat": id => formCat(S.categorias.find(x => x.id === id))

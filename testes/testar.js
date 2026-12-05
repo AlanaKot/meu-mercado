@@ -52,10 +52,10 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FALHA ") + m); if (!c) falhas
   ok(true, "arrastar para o lado apaga");
   await p.click("#toast button"); ok(/\bSal\b/.test(await txt()), "…e desfazer traz de volta");
   await p.click("text=Sal"); await p.click("dialog .danger");
-  await p.click(".tick >> nth=0");
-  ok((await p.inputValue("dialog [name=nome]")) === "Arroz", "círculo abre a compra com o nome");
-  await p.fill("dialog [name=preco]", "30"); await p.click("dialog .primary");
-  ok(!(await txt()).includes("Arroz") && (await txt()).includes("Feijão"), "comprado sai da lista");
+  await p.click('.sw:has-text("Arroz") .tick');
+  ok(!(await p.$("dialog[open]")) && /já peguei/i.test(await txt()) && (await p.$('.sw.feito:has-text("Arroz")')), "círculo só marca, sem pedir preço");
+  await p.click("[data-act=anotar]"); await p.fill("dialog [name=p0]", "30"); await p.click("dialog .primary");
+  ok(!(await txt()).includes("Arroz") && (await txt()).includes("Feijão"), "anotar preço dos marcados tira da lista");
   await p.click("text=Feijão"); await p.click("dialog .danger"); ok((await txt()).includes("Sua lista está vazia"), "excluir item da lista");
   await aba("compras","Compras"); ok((await txt()).includes("Arroz"), "…e vira compra");
   // apagar e desfazer
@@ -79,9 +79,10 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FALHA ") + m); if (!c) falhas
   // quantidade na lista
   await p.fill("#rapido-in", "Leite x6"); await p.press("#rapido-in", "Enter");
   ok((await txt()).includes("×6"), "lista entende \"leite x6\"");
-  await p.click('.sw:has-text("Leite") .tick');
-  ok((await p.inputValue("dialog [name=qtd]")) === "6", "quantidade da lista vai para a compra");
-  await p.click("dialog [data-fechar]");
+  await p.click('.sw:has-text("Leite") .tick'); await p.click("[data-act=anotar]");
+  ok((await p.inputValue("dialog [name=q0]")) === "6", "quantidade da lista vai para a compra");
+  await p.click("dialog [data-fechar]"); await p.click('.sw:has-text("Leite") .tick');
+  ok(!(await p.$(".sw.feito")), "tocar de novo desmarca");
   // preço por quilo e aviso de outro mês
   await aba("compras","Compras"); await p.click("[data-act=nova-compra]");
   await p.fill("dialog [name=nome]", "Arroz 5kg"); await p.fill("dialog [name=preco]", "30");
@@ -96,26 +97,28 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FALHA ") + m); if (!c) falhas
   await p.click("[data-act=nova-compra]"); await p.fill("dialog [name=nome]", "Queijo"); await p.fill("dialog [name=preco]", "10"); await p.fill("dialog [name=data]", mp); await p.click("dialog .primary");
   await p.click("[data-act=nova-compra]"); await p.fill("dialog [name=nome]", "Queijo"); await p.fill("dialog [name=preco]", "12"); await p.fill("dialog [name=data]", await p.evaluate(() => new Date().toISOString().slice(0, 10))); await p.click("dialog .primary");
   await aba("resumo","Resumo"); ok((await txt()).includes("Queijo subiu 20%"), "alerta de aumento de preço");
-  // lista por categoria
+  // mudar a ordem segurando o ≡
   await aba("lista","Lista"); await p.fill("#rapido-in", "Bombom"); await p.press("#rapido-in", "Enter"); await p.fill("#rapido-in", "Queijo"); await p.press("#rapido-in", "Enter");
-  ok(/alimentos/i.test(await txt()), "lista agrupada pela categoria da última compra");
-  // comprar vários de uma vez
-  await p.click("[data-act=varios]"); await p.click('.sw:has-text("Bombom") .tick'); await p.click('.sw:has-text("Queijo") .tick'); await p.click("[data-act=varios-ok]");
+  const de = await p.$eval('.sw:has-text("Queijo") .alca', a => { const b = a.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; });
+  const para = await p.$eval("#ordem .sw", s => s.getBoundingClientRect().top + 4);
+  await p.mouse.move(de[0], de[1]); await p.mouse.down(); await p.mouse.move(de[0], para, {steps:10}); await p.mouse.up();
+  ok(await p.evaluate(() => window.__app.S.lista[0].nome === "Queijo"), "arrastar o ≡ muda a ordem");
+  await p.reload(); await aba("lista","Lista");
+  ok((await p.innerText("#ordem .sw .t")).startsWith("Queijo"), "a ordem fica salva");
+  // anotar vários marcados de uma vez
+  await p.click('.sw:has-text("Bombom") .tick'); await p.click('.sw:has-text("Queijo") .tick'); await p.click("[data-act=anotar]");
   await p.fill("dialog [name=p0]", "8,50"); await p.fill("dialog [name=p1]", "12,50"); await p.click("dialog .primary");
-  ok(!/Bombom|Queijo/.test(await txt()), "comprar vários tira todos da lista");
+  ok(!/Bombom|Queijo/.test(await txt()), "anotar vários tira todos da lista");
   // modo mercado
   await p.fill("#rapido-in", "Fubá"); await p.press("#rapido-in", "Enter"); await p.click("[data-act=mercado]");
   ok((await txt()).includes("No carrinho hoje"), "modo mercado mostra o carrinho");
-  await p.click('.sw:has-text("Fubá") .tick'); await p.fill("dialog [name=preco]", "4"); await p.click("dialog .primary");
-  ok(!(await txt()).includes("Fubá") && (await txt()).includes("No carrinho hoje"), "modo mercado: preço e sai da lista");
-  await p.click("[data-act=mercado]");
-  // riscar sem preço (com desfazer)
-  await p.fill("#rapido-in", "Sabão"); await p.press("#rapido-in", "Enter"); const nCompras = (await p.evaluate(() => window.__app.S.compras.length));
-  await p.click('.sw:has-text("Sabão") .tick'); await p.click("dialog [data-x=sem]");
-  ok(!(await p.textContent("#view")).includes("Sabão") && (await p.evaluate(() => window.__app.S.compras.length)) === nCompras, "riscar da lista sem preço");
-  await p.click("#toast button"); ok((await p.textContent("#view")).includes("Sabão"), "desfazer volta o item riscado");
-  await p.click("[data-act=mercado]"); await p.click('.sw:has-text("Sabão") .tick'); await p.click("dialog [data-x=sem]");
-  ok(!(await p.textContent("#view")).includes("Sabão"), "modo mercado: riscar sem preço"); await p.click("[data-act=mercado]");
+  const nCompras = await p.evaluate(() => window.__app.S.compras.length);
+  await p.click('.sw:has-text("Fubá") .tick');
+  ok(!(await p.$("dialog[open]")) && (await p.$('.sw.feito:has-text("Fubá")')), "modo mercado: círculo só marca");
+  await p.click("[data-act=limpar]");
+  ok(!(await txt()).includes("Fubá") && (await p.evaluate(() => window.__app.S.compras.length)) === nCompras, "tirar marcados da lista sem anotar compra");
+  await p.click("#toast button"); ok((await txt()).includes("Fubá"), "desfazer volta os marcados");
+  await p.click("[data-act=limpar]"); await p.click("[data-act=mercado]");
   // copiar lista
   await p.click("[data-act=copiar]");
   await p.waitForFunction(() => (document.querySelector("#toast") && document.querySelector("#toast").textContent.includes("copiada")) || document.querySelector("dialog[open] textarea"));
