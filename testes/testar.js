@@ -109,6 +109,13 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FALHA ") + m); if (!c) falhas
   await p.click('.sw:has-text("Fubá") .tick'); await p.fill("dialog [name=preco]", "4"); await p.click("dialog .primary");
   ok(!(await txt()).includes("Fubá") && (await txt()).includes("No carrinho hoje"), "modo mercado: preço e sai da lista");
   await p.click("[data-act=mercado]");
+  // riscar sem preço (com desfazer)
+  await p.fill("#rapido-in", "Sabão"); await p.press("#rapido-in", "Enter"); const nCompras = (await p.evaluate(() => window.__app.S.compras.length));
+  await p.click('.sw:has-text("Sabão") .tick'); await p.click("dialog [data-x=sem]");
+  ok(!(await p.textContent("#view")).includes("Sabão") && (await p.evaluate(() => window.__app.S.compras.length)) === nCompras, "riscar da lista sem preço");
+  await p.click("#toast button"); ok((await p.textContent("#view")).includes("Sabão"), "desfazer volta o item riscado");
+  await p.click("[data-act=mercado]"); await p.click('.sw:has-text("Sabão") .tick'); await p.click("dialog [data-x=sem]");
+  ok(!(await p.textContent("#view")).includes("Sabão"), "modo mercado: riscar sem preço"); await p.click("[data-act=mercado]");
   // copiar lista
   await p.click("[data-act=copiar]");
   await p.waitForFunction(() => (document.querySelector("#toast") && document.querySelector("#toast").textContent.includes("copiada")) || document.querySelector("dialog[open] textarea"));
