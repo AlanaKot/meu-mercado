@@ -386,8 +386,7 @@ button.tick.on::after{content:"✓";color:#fff;font-weight:700;font-size:.95rem}
 @keyframes sobe{from{opacity:0;transform:scale(.96)}}
 @keyframes folha{from{transform:translateY(100%)}}
 @keyframes some{from{opacity:0}}
-button.tick{width:28px;height:28px;min-width:28px;min-height:28px;padding:0;border-radius:50%;background:transparent;border:2px solid var(--fill-2);flex:none}
-button.tick:hover{background:var(--accent-bg)}
+button.tick{width:28px;height:28px;min-width:28px;min-height:28px;padding:0;border-radius:50%;background:transparent;border:2px solid var(--fill-2);flex:none}button.tick:hover{background:var(--accent-bg)}
 div.w[role=button]{cursor:pointer}
 .w.tinta .meter{background:rgba(0,0,0,.14)}
 </style>
@@ -445,12 +444,28 @@ function padrao(){
   return {categorias:[["Alimentos",0],["Limpeza",1],["Doce",3],["Diversos",7]].map(([nome, i]) => ({id:uid(), nome, cor:CORES[i], limite:0, _t:Date.now()})),
     compras:[], lista:[], config:{}, apagados:[]};
 }
-let S = null;
-try { S = JSON.parse(localStorage.getItem(LS)); } catch(e) {}
-if (!S || !Array.isArray(S.compras)) S = padrao();
+let S = null, avisoRecuperacao = false;
+try {
+  const bruto = localStorage.getItem(LS);
+  if (bruto) {
+    try {
+      const salvo = JSON.parse(bruto);
+      if (salvo && typeof salvo === "object" && !Array.isArray(salvo) && Array.isArray(salvo.compras)) S = salvo;
+      else throw new Error("dados locais inválidos");
+    } catch(e) {
+      avisoRecuperacao = true;
+      try { if (!localStorage.getItem(LS + "-recuperacao")) localStorage.setItem(LS + "-recuperacao", bruto); } catch(_) {}
+    }
+  }
+} catch(e) { avisoRecuperacao = true; }
+if (!S) S = padrao();
 COLS.forEach(c => { if (!Array.isArray(S[c])) S[c] = []; });
-S.config = S.config || {}; S.apagados = S.apagados || [];
-function persist(){ try { localStorage.setItem(LS, JSON.stringify(S)); } catch(e) { toast("Não consegui salvar neste navegador."); } }
+S.config = S.config && typeof S.config === "object" && !Array.isArray(S.config) ? S.config : {};
+S.apagados = Array.isArray(S.apagados) ? S.apagados : [];
+function persist(){
+  try { localStorage.setItem(LS, JSON.stringify(S)); return true; }
+  catch(e) { toast("Não consegui salvar neste navegador. Libere espaço e tente novamente."); return false; }
+}
 persist();
 const carimbar = o => { o._t = Date.now(); return o; };
 // tira o item da coleção e anota que foi apagado (para o backup não trazer de volta)
@@ -647,8 +662,7 @@ function vLista(){
   if (pegos.length) ops += bt("anotar", `Anotar preço dos marcados (${pegos.length})`, "R$") + bt("limpar", `Tirar marcados da lista (${pegos.length})`, "✓");
   if (S.lista.length) ops += bt("mercado", mercado ? "Sair do modo mercado" : "Modo mercado", "🛒") + bt("copiar", "Copiar lista para enviar", "⧉");
   if (anterior.length) ops += bt("repetir", `Repetir compras do mês passado (${anterior.length})`, "↻");
-  if (ops) h += `<div class="opcoes repetir">${ops}</div>`;
-  if (S.lista.length) h += `<p class="need" style="margin:10px 4px">Toque no círculo para marcar. Segure o ≡ e arraste para mudar a ordem. Arraste um item para o lado para apagar.</p>`;
+  if (ops) h += `<div class="opcoes repetir">${ops}</div>`;  if (S.lista.length) h += `<p class="need" style="margin:10px 4px">Toque no círculo para marcar. Segure o ≡ e arraste para mudar a ordem. Arraste um item para o lado para apagar.</p>`;
   return h;
 }
 
@@ -846,8 +860,7 @@ function formCat(c = {}){
   abrir(`<h2 tabindex="-1">${novo ? "Nova categoria" : "Editar categoria"}</h2>
     <div class="field"><label for="cn">Nome</label><input id="cn" name="nome" required autocomplete="off" value="${esc(c.nome || "")}"></div>
     <div class="field"><label>Cor</label><div class="swatches">${CORES.map((k, i) => `<input type="radio" name="cor" id="cor${i}" value="${k}"${k === cor ? " checked" : ""}><label for="cor${i}" style="background:${k}" title="${k}"></label>`).join("")}</div></div>
-    <div class="field"><label for="cl">Limite por mês (opcional)</label><input id="cl" name="limite" inputmode="decimal" placeholder="sem limite" value="${c.limite ? fmtNum(c.limite) : ""}"></div>
-    ${botoes(novo ? "" : opcao("del", "Excluir categoria<span>🗑</span>", "danger"))}`,
+    <div class="field"><label for="cl">Limite por mês (opcional)</label><input id="cl" name="limite" inputmode="decimal" placeholder="sem limite" value="${c.limite ? fmtNum(c.limite) : ""}"></div>    ${botoes(novo ? "" : opcao("del", "Excluir categoria<span>🗑</span>", "danger"))}`,
   fd => {
     const nome = String(fd.get("nome")).trim(); if (!nome) return erro("Escreva o nome da categoria.");
     const l = parseBR(fd.get("limite")), v = {nome, cor:fd.get("cor"), limite:l > 0 ? l : 0};
@@ -884,16 +897,48 @@ function csv(){
   return "﻿" + ["Data;Item;Categoria;Quantidade;Preço;Total;Onde"].concat(S.compras.slice().sort((a, b) => a.data.localeCompare(b.data)).map(c =>
     [c.data, q(c.nome), q(cat(c.cat).nome), c.qtd, fmtNum(c.preco), fmtNum(total(c)), q(c.local)].join(";"))).join("\n");
 }
+function validarBackup(o){
+  const obj = v => v && typeof v === "object" && !Array.isArray(v);
+  const texto = (v, max=300) => typeof v === "string" && v.trim().length > 0 && v.length <= max;
+  const numero = (v, min=0) => typeof v === "number" && Number.isFinite(v) && v >= min;
+  if (!obj(o) || !Array.isArray(o.compras) || o.compras.length > 50000) throw new Error("estrutura inválida");
+  for (const col of COLS) {
+    if (o[col] !== undefined && (!Array.isArray(o[col]) || o[col].length > 50000)) throw new Error("coleção inválida");
+    for (const x of o[col] || []) {
+      if (!obj(x) || !texto(x.id,160) || !texto(x.nome,300)) throw new Error("registro inválido");
+      if (col === "compras") {
+        if (!numero(x.preco,0.000001) || !numero(x.qtd,0.000001) || typeof x.data !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(x.data) || Number.isNaN(Date.parse(x.data + "T00:00:00")) || (x.cat != null && typeof x.cat !== "string") || (x.local != null && typeof x.local !== "string")) throw new Error("compra inválida");
+      }
+      if (col === "lista" && x.qtd !== undefined && !numero(x.qtd,0.000001)) throw new Error("quantidade inválida");
+      if (col === "categorias" && ((x.cor != null && !CORES.includes(x.cor)) || (x.limite != null && !numero(x.limite)))) throw new Error("categoria inválida");
+      if (x._t !== undefined && !numero(x._t)) throw new Error("data de alteração inválida");
+    }
+  }
+  if (o.apagados !== undefined) {
+    if (!Array.isArray(o.apagados) || o.apagados.length > 100000 || o.apagados.some(x => !obj(x) || !COLS.includes(x.col) || !texto(x.id,160) || !numero(x._t))) throw new Error("histórico inválido");
+  }
+  if (o.config !== undefined && !obj(o.config)) throw new Error("configuração inválida");
+  if (o.config) for (const k of ["teto","tetoSemana"]) if (o.config[k] !== undefined && !numero(o.config[k])) throw new Error("limite inválido");
+  return o;
+}
 function juntar(o){
-  if (!o || !Array.isArray(o.compras)) throw new Error("arquivo inválido");
-  const ap = [...S.apagados, ...(Array.isArray(o.apagados) ? o.apagados : [])];
+  validarBackup(o);
+  const base = JSON.parse(JSON.stringify(S));
+  const ap = [...base.apagados, ...(o.apagados || [])];
   COLS.forEach(col => {
-    const m = new Map(S[col].map(x => [x.id, x]));
-    (Array.isArray(o[col]) ? o[col] : []).forEach(x => { if (!x || !x.id) return; const a = m.get(x.id); if (!a || (x._t || 0) > (a._t || 0)) m.set(x.id, x); });
-    S[col] = [...m.values()].filter(x => !ap.some(t => t.col === col && t.id === x.id && t._t >= (x._t || 0)));
+    const m = new Map(base[col].map(x => [x.id, x]));
+    (o[col] || []).forEach(x => { const a = m.get(x.id); if (!a || (x._t || 0) > (a._t || 0)) m.set(x.id, x); });
+    base[col] = [...m.values()].filter(x => !ap.some(t => t.col === col && t.id === x.id && t._t >= (x._t || 0)));
   });
-  S.apagados = ap;
-  Object.entries(o.config || {}).forEach(([k, v]) => { if (!(k in S.config)) S.config[k] = v; });
+  base.apagados = ap;
+  const atualT = Number(base.config._t) || 0, backupT = Number(o.config && o.config._t) || 0;
+  if (backupT > atualT) {
+    ["teto","tetoSemana"].forEach(k => { if (o.config[k] !== undefined) base.config[k] = o.config[k]; });
+    base.config._t = backupT;
+  } else {
+    ["teto","tetoSemana"].forEach(k => { if (base.config[k] === undefined && o.config && o.config[k] !== undefined) base.config[k] = o.config[k]; });
+  }
+  return base;
 }
 function formAjustes(){
   const r = document.documentElement.dataset, tema = r.theme || "auto", cor = r.cor || "azul";
@@ -915,8 +960,22 @@ function formAjustes(){
   });
   $("#bkFile").onchange = e => {
     const f = e.target.files[0]; if (!f) return;
+    if (f.size > 5 * 1024 * 1024) { erro("O backup é muito grande. O limite é 5 MB."); e.target.value = ""; return; }
     const rd = new FileReader();
-    rd.onload = () => { try { juntar(JSON.parse(rd.result)); persist(); fechar(); render(); toast("Backup importado"); } catch(err) { erro("Esse arquivo não parece um backup do Meu Mercado."); } };
+    rd.onerror = () => erro("Não consegui ler esse arquivo. Tente selecionar o backup novamente.");
+    rd.onload = () => {
+      const anterior = S;
+      try {
+        const backup = JSON.parse(String(rd.result));
+        const proximo = juntar(backup);
+        S = proximo;
+        if (!persist()) { S = anterior; return; }
+        fechar(); render(); toast("Backup importado e mesclado com seus dados");
+      } catch(err) {
+        S = anterior;
+        erro("Backup inválido ou incompatível. Seus dados atuais foram mantidos.");
+      } finally { e.target.value = ""; }
+    };
     rd.readAsText(f);
   };
 }
@@ -977,8 +1036,54 @@ $("#instalar").addEventListener("click", () => { if (pedido) { pedido.prompt(); 
 if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register("sw.js").catch(() => {});
 
 render();
+if (avisoRecuperacao) toast("Encontrei dados locais inválidos. Uma cópia de recuperação foi preservada quando possível.");
 window.__app = {get S(){ return S; }};
 })();
 </script>
 </body>
-</html>
+</html>// Service worker: um programinha que o navegador roda em segundo plano.
+// Ele guarda uma cópia do site para abrir mesmo sem internet.
+// Ao mudar este arquivo ou os ícones, aumente a VERSAO para os aparelhos baixarem a cópia nova.
+const PREFIXO = "meu-mercado-";
+const VERSAO = PREFIXO + "v1";
+const ARQUIVOS = ["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
+
+self.addEventListener("install", e => {
+  e.waitUntil(caches.open(VERSAO).then(c => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));
+});
+
+// apaga só as cópias antigas deste app (outros apps no mesmo endereço, como o Meu Semestre, têm as deles)
+self.addEventListener("activate", e => {
+  e.waitUntil(caches.keys()
+    .then(ks => Promise.all(ks.filter(k => k.startsWith(PREFIXO) && k !== VERSAO).map(k => caches.delete(k))))
+    .then(() => self.clients.claim()));
+});
+
+self.addEventListener("fetch", e => {
+  const req = e.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+
+  // a página: tenta a internet primeiro (para pegar a versão nova) e usa a cópia se estiver sem conexão
+  if (req.mode === "navigate") {
+    e.respondWith(fetch(req).then(r => {
+      if (r.ok) { const c = r.clone(); caches.open(VERSAO).then(k => k.put("index.html", c)); }
+      return r;
+    }).catch(() => caches.open(VERSAO).then(k => k.match("index.html").then(r => r || k.match("./")))));
+    return;
+  }
+
+  // ícones e manifesto: cópia primeiro
+  if (url.origin === location.origin) {
+    e.respondWith(caches.open(VERSAO).then(k => k.match(req)).then(r => r || fetch(req)));
+  }
+});
+
+// toque na notificação de lembrete: abre o app (ou traz a aba aberta para frente)
+self.addEventListener("notificationclick", e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type:"window", includeUncontrolled:true }).then(cs => {
+    const c = cs.find(c => "focus" in c);
+    return c ? c.focus() : self.clients.openWindow("./");
+  }));
+});

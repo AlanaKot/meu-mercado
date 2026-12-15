@@ -2,7 +2,7 @@
 // Ele guarda uma cópia do site para abrir mesmo sem internet.
 // Ao mudar este arquivo ou os ícones, aumente a VERSAO para os aparelhos baixarem a cópia nova.
 const PREFIXO = "meu-mercado-";
-const VERSAO = PREFIXO + "v1";
+const VERSAO = PREFIXO + "v2";
 const ARQUIVOS = ["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 
 self.addEventListener("install", e => {
