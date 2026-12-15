@@ -918,6 +918,7 @@ function validarBackup(o){
     if (!Array.isArray(o.apagados) || o.apagados.length > 100000 || o.apagados.some(x => !obj(x) || !COLS.includes(x.col) || !texto(x.id,160) || !numero(x._t))) throw new Error("histórico inválido");
   }
   if (o.config !== undefined && !obj(o.config)) throw new Error("configuração inválida");
+  if (o.config && o.config._t !== undefined && !numero(o.config._t)) throw new Error("data de configuração inválida");
   if (o.config) for (const k of ["teto","tetoSemana"]) if (o.config[k] !== undefined && !numero(o.config[k])) throw new Error("limite inválido");
   return o;
 }
